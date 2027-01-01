@@ -124,6 +124,19 @@ if !ERRORLEVEL! NEQ 0 (
 )
 echo.
 
+rem --- GUI microphone dependency: check independently of faster-whisper ---
+"%VENV_PY%" -c "import sounddevice" >nul 2>nul
+if !ERRORLEVEL! NEQ 0 (
+    echo Installing sounddevice for GUI microphone recording...
+    "%VENV_PY%" -m pip install sounddevice --quiet --disable-pip-version-check
+    if !ERRORLEVEL! NEQ 0 (
+        echo ERROR: sounddevice install failed. Check internet and disk space.
+        echo Try manually: .venv\Scripts\python -m pip install sounddevice
+        exit /b 1
+    )
+)
+echo.
+
 rem --- Check transcribe_wav.py exists ---
 if not exist "%SCRIPT_DIR%\transcribe_wav.py" (
     echo ERROR: transcribe_wav.py not found beside this .bat

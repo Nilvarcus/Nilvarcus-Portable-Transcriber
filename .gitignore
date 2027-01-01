@@ -47,7 +47,21 @@ nul
 *.mkv
 *.webm
 *.vtt
+# Local microphone library/settings and temporary recordings are private.
+app-data/
+settings.json
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
 !tests/*.wav
 
 # --- Local releases (uploaded as GitHub Release assets, not tracked in git) ---
 release/
+
+# --- Local agent workflow files ---
+.pi/

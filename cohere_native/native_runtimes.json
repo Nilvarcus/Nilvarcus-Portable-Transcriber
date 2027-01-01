@@ -1,0 +1,68 @@
+{
+  "cpu": {
+    "platforms": {
+      "win_amd64": {
+        "version": "0.6.0",
+        "platform": "win_amd64",
+        "archives": [
+          {
+            "name": "transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz",
+            "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz",
+            "sha256": "d30604227513b5b6545544940806379b5d4e2349efd47265d4db6611cdab453f",
+            "size_bytes": 18044508,
+            "extract": "tar"
+          }
+        ]
+      }
+    }
+  },
+  "cuda": {
+    "platforms": {
+      "win_amd64": {
+        "version": "0.6.0",
+        "platform": "win_amd64",
+        "archives": [
+          {
+            "name": "transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz",
+            "url": "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cuda.tar.gz",
+            "sha256": "6478edc9fba3c0be3b7c8b53a657624175b61a10acbc3680ec4507f70f855246",
+            "size_bytes": 260549781,
+            "extract": "tar"
+          }
+        ]
+      }
+    }
+  },
+  "cuda-deps": {
+    "platforms": {
+      "win_amd64": {
+        "version": "12.9",
+        "platform": "win_amd64",
+        "receipt_sha256": "f699cf50522c72a8a69731f2f3d901e754ab80c51f90efa02da75c1e3ff2da4d",
+        "archives": [
+          {
+            "name": "nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+            "sha256": "8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891",
+            "size_bytes": 3591604,
+            "extract": "wheel",
+            "members": {
+              "nvidia/cuda_runtime/bin/cudart64_12.dll": "cudart64_12.dll"
+            }
+          },
+          {
+            "name": "nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+            "url": "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+            "sha256": "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
+            "size_bytes": 553162896,
+            "extract": "wheel",
+            "members": {
+              "nvidia/cublas/bin/cublasLt64_12.dll": "cublasLt64_12.dll",
+              "nvidia/cublas/bin/cublas64_12.dll": "cublas64_12.dll"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

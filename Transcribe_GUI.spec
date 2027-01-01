@@ -6,6 +6,7 @@
 import os
 import faster_whisper
 import customtkinter
+from PyInstaller.utils.hooks import collect_dynamic_libs
 
 # CRITICAL: Silero VAD model file must be bundled or vad_filter=True fails
 # with FileNotFoundError inside the frozen exe (get_assets_path() looks in
@@ -19,7 +20,8 @@ block_cipher = None
 a = Analysis(
     ['transcribe_gui.pyw'],
     pathex=[],
-    binaries=[],
+    # sounddevice loads the wheel's PortAudio DLL from _sounddevice_data.
+    binaries=collect_dynamic_libs('_sounddevice_data'),
     datas=[
         # transcribe_wav.py is imported; PyInstaller traces it automatically,
         # but include explicitly for clarity when run as module.
@@ -28,12 +30,41 @@ a = Analysis(
         (os.path.join(FW_ASSETS, 'silero_vad_v6.onnx'), os.path.join('faster_whisper', 'assets')),
         # CustomTkinter (dark theme shell matching Clickable Timestamp Recorder)
         (CTK_PATH, 'customtkinter'),
+        # Native runtime and model manifests are read at runtime, not embedded models.
+        ('orukeet_native/artifacts.json', 'orukeet_native'),
+        ('orukeet_native/native_runtimes.json', 'orukeet_native'),
+        ('orukeet_native/LICENSE', 'orukeet_native'),
+        ('orukeet_native/LICENSE-WEIGHTS', 'orukeet_native'),
+        ('orukeet_native/NOTICE.md', 'orukeet_native'),
+        ('cohere_native/artifacts.json', 'cohere_native'),
+        ('cohere_native/native_runtimes.json', 'cohere_native'),
+        ('cohere_native/LICENSE', 'cohere_native'),
+        ('cohere_native/LICENSE-WEIGHTS', 'cohere_native'),
+        ('cohere_native/NOTICE.md', 'cohere_native'),
+        # Bundled Inter and DM Mono fonts registered at startup.
+        ('assets/fonts', 'assets/fonts'),
     ],
     hiddenimports=[
         'transcribe_wav',
+        'mic_capture',
+        'app_storage',
+        'orukeet_backend',
+        'orukeet_native',
+        'orukeet_native.audio',
+        'orukeet_native.backend',
+        'orukeet_native.install',
+        'orukeet_native.nvidia',
+        'orukeet_native.worker',
+        'cohere_backend',
+        'cohere_native',
+        'cohere_native.backend',
+        'cohere_native.install',
+        'cohere_native.recognizer',
+        'cohere_native.worker',
         'faster_whisper',
         'av',
         'soundfile',
+        'sounddevice',
         'numpy',
         'customtkinter',
     ],

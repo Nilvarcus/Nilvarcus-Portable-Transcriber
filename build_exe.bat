@@ -24,6 +24,18 @@ if %ERRORLEVEL% NEQ 0 (
     )
 )
 
+rem sounddevice's Windows wheel includes the PortAudio DLL used for recording.
+"%SCRIPT_DIR%\.venv\Scripts\python.exe" -c "import sounddevice, _sounddevice_data" >nul 2>nul
+if %ERRORLEVEL% NEQ 0 (
+    echo Installing sounddevice into .venv...
+    "%SCRIPT_DIR%\.venv\Scripts\python.exe" -m pip install sounddevice
+    if %ERRORLEVEL% NEQ 0 (
+        echo ERROR: pip install sounddevice failed.
+        pause
+        exit /b 1
+    )
+)
+
 "%SCRIPT_DIR%\.venv\Scripts\python.exe" -m pip show pyinstaller >nul 2>nul
 if %ERRORLEVEL% NEQ 0 (
     echo Installing PyInstaller into .venv...

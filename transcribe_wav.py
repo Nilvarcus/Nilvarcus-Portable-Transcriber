@@ -26,13 +26,19 @@ MODEL_NAME       = "large-v3"
 COMPUTE_TYPE     = "float16"
 FALLBACK_COMPUTE = "int8_float16"
 LANGUAGE         = "en"
+# Native ggml engines: loaded via isolated workers, ignore Whisper-only options.
+NATIVE_MODELS    = {"orukeet", "cohere-nano"}
+NATIVE_LABELS    = {"orukeet": "Orukeet", "cohere-nano": "Cohere Nano"}
 AUDIO_EXTS       = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac")
 VIDEO_EXTS       = (".mp4", ".mov", ".mkv", ".webm")
 MEDIA_EXTS       = AUDIO_EXTS + VIDEO_EXTS
 DEFAULT_STREAM   = 3   # 0-based audio ordinal; 3 = "Track 4" (DaVinci VO workflow)
 TARGET_SR        = 16000
-DEFAULT_PROMPT   = ("First impressions gameplay commentary. "
-                    "This is a scripted voiceover with full sentences, "
+# Style/formatting anchor only — deliberately content-neutral so every video
+# benefits from stable capitalization/punctuation without domain bias.
+# Per-run content hints arrive via CLI --prompt or the GUI Prompt field
+# (see compose_prompt).
+DEFAULT_PROMPT   = ("This is a scripted voiceover with full sentences, "
                     "proper capitalization, and punctuation.")
 
 # ---- audio extraction (compressed audio & video containers; .wav goes direct) ----
@@ -241,9 +247,53 @@ def _looks_like_keyword_list(prompt):
         return False
     return "," in prompt
 
-def _collect_segments(segments_gen):
-    return [{"start": seg.start, "end": seg.end, "text": seg.text,
-             "avg_logprob": seg.avg_logprob, "no_speech_prob": seg.no_speech_prob} for seg in segments_gen]
+def compose_prompt(user_prompt=None, use_anchor=True):
+    """
+    Single source of truth for prompt composition (used by CLI and GUI).
+
+    DEFAULT_PROMPT is a content-neutral style anchor; a per-run content hint
+    is appended to it (use_anchor=False keeps only the hint). Returns:
+      (prompt, user_prompt_clean, warnings)
+      prompt            string to pass as initial_prompt
+                        (None when the anchor is off and no hint is given)
+      user_prompt_clean stripped hint or None - pass this separately to
+                        transcribe_file so style-collapse retry can prepend
+                        the anchor to the hint
+      warnings          human-readable notes to print/log
+    """
+    warnings = []
+    hint = (user_prompt or "").strip()
+    if not hint:
+        return (DEFAULT_PROMPT if use_anchor else None), None, warnings
+    if _looks_like_keyword_list(hint):
+        warnings.append("Prompt looks like a keyword list - jargon glossaries work better via --terms / hotwords.")
+    prompt = f"{DEFAULT_PROMPT} {hint}" if use_anchor else hint
+    if len(prompt) > 600:
+        warnings.append(f"Prompt is long ({len(prompt)} chars) - Whisper conditions on only the last ~224 prompt tokens, so it may be partially truncated.")
+    return prompt, hint, warnings
+
+def _collect_segments(segments_gen, on_progress=None, total_duration=0):
+    """
+    Drain a segment generator into plain dicts. When on_progress is given and
+    total_duration > 0, call on_progress(max_end_so_far) per segment - audio
+    seconds transcribed so far, monotone-clamped to the total duration (VAD
+    chunks can regress end times). Used to drive live intra-file progress.
+    """
+    collected = []
+    max_end = 0.0
+    report = on_progress is not None and total_duration and total_duration > 0
+    for seg in segments_gen:
+        collected.append({"start": seg.start, "end": seg.end, "text": seg.text,
+                          "avg_logprob": seg.avg_logprob, "no_speech_prob": seg.no_speech_prob})
+        try:
+            end = float(seg.end)
+        except (TypeError, ValueError):
+            end = 0.0
+        if end > max_end:
+            max_end = end
+        if report:
+            on_progress(min(max_end, total_duration))
+    return collected
 
 def write_txt(segments, out_path):
     with open(out_path, "w", encoding="utf-8") as f:
@@ -283,7 +333,20 @@ def _is_oom(error):
     msg = str(error).lower()
     return "out of memory" in msg or ("cuda" in msg and "error" in msg)
 
-def load_model(model_name, compute_type):
+def load_model(model_name, compute_type, *, device="auto", app_dir=None, setup_status=None):
+    model_key = model_name.lower()
+    if model_key == "orukeet":
+        if compute_type != "auto":
+            raise ValueError("Orukeet does not support --compute; use --device instead")
+        from orukeet_backend import OrukeetBackend
+        return OrukeetBackend(device=device, app_dir=app_dir, status_callback=setup_status), "orukeet"
+    if model_key == "cohere-nano":
+        if compute_type != "auto":
+            raise ValueError("Cohere Nano does not support --compute; use --device instead")
+        from cohere_backend import CohereBackend
+        return CohereBackend(device=device, app_dir=app_dir, status_callback=setup_status), "cohere-nano"
+    if device != "auto":
+        raise ValueError("--device is only supported for Orukeet/Cohere Nano; use --compute for Whisper")
     from faster_whisper import WhisperModel
     if compute_type == "auto":
         for device, compute in [("cuda", "float16"), ("cuda", "int8_float16"), ("cpu", "int8")]:
@@ -312,9 +375,9 @@ def load_model(model_name, compute_type):
             return m, FALLBACK_COMPUTE
         raise
 
-def _build_transcribe_kwargs(prompt, terms, use_vad):
+def _build_transcribe_kwargs(prompt, terms, use_vad, log_progress=True):
     kwargs = dict(language=LANGUAGE, condition_on_previous_text=True, beam_size=5, best_of=5,
-                  no_speech_threshold=0.6, log_prob_threshold=-0.7, compression_ratio_threshold=2.0, log_progress=True)
+                  no_speech_threshold=0.6, log_prob_threshold=-0.7, compression_ratio_threshold=2.0, log_progress=log_progress)
     if prompt:
         kwargs["initial_prompt"] = prompt
     if terms:
@@ -324,7 +387,7 @@ def _build_transcribe_kwargs(prompt, terms, use_vad):
         kwargs["vad_parameters"] = dict(min_speech_duration_ms=250, min_silence_duration_ms=1000, speech_pad_ms=400)
     return kwargs
 
-def transcribe_file(input_path, model, compute_used, prompt=None, user_prompt=None, terms=None, use_vad=True, style_retry=True, write_vtt_flag=False, stream_index=DEFAULT_STREAM):
+def transcribe_file(input_path, model, compute_used, prompt=None, user_prompt=None, terms=None, use_vad=True, style_retry=True, write_vtt_flag=False, stream_index=DEFAULT_STREAM, progress_callback=None, log_progress=True):
     base_name = os.path.basename(input_path)
     dir_name = os.path.dirname(input_path) or "."
     is_wav = input_path.lower().endswith(".wav")
@@ -360,13 +423,33 @@ def transcribe_file(input_path, model, compute_used, prompt=None, user_prompt=No
                 print("  ERROR: Failed to extract audio")
                 return False
             transcribe_path = temp_path
+        if compute_used in NATIVE_MODELS:
+            print(f"  Transcribing with {NATIVE_LABELS.get(compute_used, compute_used)}...")
+            segments = model.transcribe(transcribe_path, progress_callback=progress_callback)
+            txt_path = os.path.join(dir_name, f"{output_name}.txt")
+            write_txt(segments, txt_path)
+            print(f"\n  DONE: {len(segments)} segments")
+            print(f"  TXT: {txt_path}")
+            if write_vtt_flag:
+                vtt_path = os.path.join(dir_name, f"{output_name}.vtt")
+                write_vtt(segments, vtt_path)
+                print(f"  VTT: {vtt_path}")
+            return True
         print(f"  Prompt: {prompt!r}")
         print(f"  Terms: {terms!r}" if terms else "  Terms: (none)")
         print(f"  VAD: {'on' if use_vad else 'off'}")
         print("  Transcribing...")
-        kwargs = _build_transcribe_kwargs(prompt, terms, use_vad)
+        kwargs = _build_transcribe_kwargs(prompt, terms, use_vad, log_progress)
         segments_gen, info = model.transcribe(transcribe_path, **kwargs)
-        segments = _collect_segments(segments_gen)
+        total_duration = getattr(info, "duration", 0) or 0
+        if not total_duration or total_duration <= 0:
+            total_duration = get_duration(transcribe_path)
+        if progress_callback and total_duration > 0:
+            def report(done_seconds, _total=total_duration):
+                progress_callback(done_seconds, _total)
+        else:
+            report = None
+        segments = _collect_segments(segments_gen, report, total_duration)
         if style_retry and _style_collapsed(segments):
             if prompt and prompt.startswith(DEFAULT_PROMPT):
                 print("\n  WARNING: Style collapse detected despite anchor - keeping output.")
@@ -375,9 +458,9 @@ def transcribe_file(input_path, model, compute_used, prompt=None, user_prompt=No
                 if user_prompt and not _looks_like_keyword_list(user_prompt):
                     retry_prompt = f"{DEFAULT_PROMPT} {user_prompt}"
                 print(f"\n  WARNING: Style collapse, retrying with anchor: {retry_prompt!r}")
-                kwargs = _build_transcribe_kwargs(retry_prompt, terms, use_vad)
+                kwargs = _build_transcribe_kwargs(retry_prompt, terms, use_vad, log_progress)
                 segments_gen, info = model.transcribe(transcribe_path, **kwargs)
-                segments = _collect_segments(segments_gen)
+                segments = _collect_segments(segments_gen, report, total_duration)
                 if _style_collapsed(segments):
                     print("  WARNING: Retry did not recover - keeping output.")
         if not segments:
@@ -407,10 +490,43 @@ def transcribe_file(input_path, model, compute_used, prompt=None, user_prompt=No
             try: os.remove(temp_path)
             except: pass
 
+def transcribe_audio_segments(model, compute_used, audio_path, *, prompt=None, user_prompt=None,
+                              progress_callback=None, use_vad=True):
+    """
+    Transcribe one audio file to a list of segment dicts without writing any
+    output files — the shared entry point Record mode uses for the take it
+    just captured. Native engines (Orukeet, Cohere Nano) call their backend
+    directly; Whisper runs the same kwargs, live progress and hallucination/
+    repeat/fragment filters as transcribe_file, deliberately without the
+    style-collapse retry (short takes rarely benefit and retries double the
+    latency of the Record UI). user_prompt is only used as a fallback prompt
+    when prompt is None.
+    """
+    if compute_used in NATIVE_MODELS:
+        return model.transcribe(audio_path, progress_callback=progress_callback)
+    if prompt is None and user_prompt:
+        prompt = user_prompt
+    kwargs = _build_transcribe_kwargs(prompt, None, use_vad, log_progress=False)
+    segments_gen, info = model.transcribe(audio_path, **kwargs)
+    total_duration = getattr(info, "duration", 0) or 0
+    if not total_duration or total_duration <= 0:
+        total_duration = get_duration(audio_path)
+    if progress_callback and total_duration > 0:
+        def report(done_seconds, _total=total_duration):
+            progress_callback(done_seconds, _total)
+    else:
+        report = None
+    segments = _collect_segments(segments_gen, report, total_duration)
+    segments = filter_hallucinations(segments)
+    segments = filter_repeat_loops(segments)
+    segments = filter_fragments(segments)
+    return segments
+
 def main():
     parser = argparse.ArgumentParser(description="Portable WAV Transcriber (faster-whisper, audio-only)")
     parser.add_argument("path", nargs="?", default=".", help="File or directory to transcribe")
-    parser.add_argument("--model", type=str, default=MODEL_NAME, help="Whisper model: large-v3, turbo, ... (default: large-v3)")
+    parser.add_argument("--model", type=str, default=MODEL_NAME, help="Model: large-v3, turbo, orukeet, cohere-nano, ... (default: large-v3)")
+    parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto", help="Orukeet/Cohere Nano device (default: auto)")
     parser.add_argument("--stream", type=int, default=DEFAULT_STREAM, help="Audio track ordinal for multi-track containers, 0-based (default: 3 = Track 4); -1 = container default")
     parser.add_argument("--compute", type=str, default="auto", help="Compute type: auto, float16, int8_float16, int8, float32 (default: auto)")
     parser.add_argument("--prompt", type=str, default=None, help="Extra prompt sentence appended to style anchor")
@@ -421,18 +537,24 @@ def main():
     parser.add_argument("--force", action="store_true", help="Re-transcribe even if a .txt or .vtt output already exists (skips it by default)")
     parser.add_argument("--vtt", action="store_true", help="Also write .vtt subtitles beside each .txt")
     args = parser.parse_args()
+    model_key = args.model.lower()
+    if model_key in NATIVE_MODELS and args.compute != "auto":
+        parser.error("--compute is only supported for Whisper; use --device for Orukeet/Cohere Nano")
+    if model_key not in NATIVE_MODELS and args.device != "auto":
+        parser.error("--device is only supported for Orukeet/Cohere Nano; use --compute for Whisper")
     path = args.path
     if not os.path.exists(path):
         print(f"Path not found: {path}")
         sys.exit(1)
-    if args.prompt and _looks_like_keyword_list(args.prompt):
-        print("WARNING: --prompt looks like keyword list. Use --terms for glossaries.")
-    if args.no_default_prompt:
-        prompt = args.prompt
-    elif args.prompt:
-        prompt = f"{DEFAULT_PROMPT} {args.prompt}"
+    if model_key in NATIVE_MODELS:
+        if args.prompt is not None or args.terms is not None or args.no_default_prompt or args.no_vad or args.no_style_retry:
+            label = NATIVE_LABELS.get(model_key, model_key)
+            print(f"WARNING: Whisper prompt, hotword, VAD and style-retry options are ignored by {label}.")
+        prompt, user_prompt = None, None
     else:
-        prompt = DEFAULT_PROMPT
+        prompt, user_prompt, prompt_warnings = compose_prompt(args.prompt, use_anchor=not args.no_default_prompt)
+        for w in prompt_warnings:
+            print(f"WARNING: {w}")
     files = []
     if os.path.isdir(path):
         for f in sorted(os.listdir(path)):
@@ -452,15 +574,20 @@ def main():
         print(f"All {len(files)} file(s) already have outputs - nothing to transcribe (use --force to redo).")
         return
     print(f"Found {len(pending)} file(s) to transcribe.")
-    print("Loading faster-whisper model...")
-    model, compute_used = load_model(args.model, args.compute)
+    print(f"Loading {NATIVE_LABELS.get(model_key, 'faster-whisper')} model...")
+    app_dir = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__))
+    model, compute_used = load_model(args.model, args.compute, device=args.device, app_dir=app_dir, setup_status=print)
     success = 0
     failed = 0
-    for p in pending:
-        if transcribe_file(p, model, compute_used, prompt=prompt, user_prompt=args.prompt, terms=args.terms, use_vad=not args.no_vad, style_retry=not args.no_style_retry, write_vtt_flag=args.vtt):
-            success += 1
-        else:
-            failed += 1
+    try:
+        for p in pending:
+            if transcribe_file(p, model, compute_used, prompt=prompt, user_prompt=user_prompt, terms=args.terms, use_vad=not args.no_vad, style_retry=not args.no_style_retry, write_vtt_flag=args.vtt, stream_index=args.stream):
+                success += 1
+            else:
+                failed += 1
+    finally:
+        if compute_used in NATIVE_MODELS:
+            model.close()
     print(f"\nFinished: {success} transcribed, {len(skipped)} skipped, {failed} failed out of {len(files)}.")
 
 if __name__ == "__main__":
