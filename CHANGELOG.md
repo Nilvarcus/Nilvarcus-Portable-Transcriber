@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Orukeet overlapping timestamps** — a recording is no longer failed with "Orukeet returned out-of-order segment timestamps". Word timings that overlap at a sentence break, or that round across a chunk join, are trimmed to the previous segment's end or merged into it when entirely inside it, and the number of adjustments is reported in the status line.
 
 ### Packaging
-- Release asset: `release/1.0.2/Transcribe_GUI-1.0.2.zip` — contains `Transcribe_GUI.exe` (96.36 MB unpacked, SHA256 `58A8AF4CA1DCB17E7493109E166FF814300E5B4B99DCD2809FFA21DC10389E70`); zip SHA256 `217998C1C400402F7A4D2DF5117F22F47C3C222D35EA05FB53A22702B7E8C5F5`. Checksums: `release/1.0.2/SHA256SUMS.txt` (exe and zip). Repo-local only (`release/` is gitignored); publish via GitHub Releases.
+- Release asset: `release/1.0.2/Transcribe_GUI-1.0.2.zip` — contains `Transcribe_GUI.exe` (96.36 MB unpacked, SHA256 `58A8AF4CA1DCB17E7493109E166FF814300E5B4B99DCD2809FFA21DC10389E70`); zip SHA256 `217998C1C400402F7A4D2DF5117F22F47C3C222D35EA05FB53A22702B7E8C5F5`. Checksum: `release/1.0.2/Transcribe_GUI-1.0.2.zip.sha256` (`sha256sum -c` format). Repo-local only (`release/` is gitignored); publish via GitHub Releases.
 
 [1.0.2]: https://github.com/Nilvarcus/Nilvarcus-Portable-Transcriber/releases/tag/v1.0.2
 
