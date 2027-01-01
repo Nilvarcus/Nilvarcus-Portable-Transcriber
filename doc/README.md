@@ -14,4 +14,4 @@
 
 Related: `../README.md` (shipping), `../transcribe_gui.pyw` (CTk shell), `../transcribe_wav.py` (engine), `../Transcribe_GUI.spec` (PyInstaller).
 
-![Dark shell](../App-Picture.png)
+![Restyled Batch workspace](../App-Picture.png)

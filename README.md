@@ -1,6 +1,6 @@
 # Portable WAV/Media Transcriber
 
-![Portable WAV/Media Transcriber — dark UI](App-Picture.png)
+![Portable WAV/Media Transcriber — restyled Batch workspace](App-Picture.png)
 
 > One-click local transcriber for `wav` / `mp3` / `m4a` / `flac` / `ogg` / `aac` / `mp4` / `mov` / `mkv` / `webm` using `faster-whisper` (Large-v3 or Turbo), Orukeet, or Cohere Nano. One `.txt` (+ optional `.vtt`) per file, written beside the source. No cloud upload after the first model download.
 

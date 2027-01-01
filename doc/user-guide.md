@@ -2,8 +2,6 @@
 
 ![Batch workspace](../App-Picture.png)
 
-> The screenshot above predates Record/Library/Batch and the Teleprompter restyle, so it does not show the current styling.
-
 ## Quick start — GUI (2 min)
 
 1. **Unzip anywhere writable** (not `Program Files` — `.tools/` needs write). Keep `Transcribe_GUI.exe` + `Transcribe_WAVs.bat` + `transcribe_wav.py` together for the zip path; **exe alone** is enough for the exe path (no Python needed).
